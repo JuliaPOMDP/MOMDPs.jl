@@ -124,7 +124,7 @@ end
         x = X()
         @test is_y_prime_dependent_on_x_prime(x) == true
         @test is_x_prime_dependent_on_y(x) == true
-        @test is_initial_distribution_independent(x) == true
+        @test is_initial_distribution_independent(x) == false
     end
 
     @testset "RockSample MOMDP Implementation" begin
@@ -375,7 +375,7 @@ end
                     
                     # Update beliefs
                     b_pomdp = update(up_pomdp, b_pomdp, a_pomdp, o_pomdp)
-                    b_momdp = update(up_momdp, b_momdp, a_momdp, o_momdp)
+                    b_momdp = update(up_momdp, b_momdp, a_momdp, (sp_momdp[1], o_momdp))
                     
                     # Update states for next iteration
                     s_pomdp = sp_pomdp
@@ -812,6 +812,7 @@ end
     end
     
     include("pomdp_equivalence.jl")
+    include("policy_interface.jl")
 
     Aqua.test_all(MOMDPs)
     
