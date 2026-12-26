@@ -197,6 +197,7 @@ function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteB
 
     for (yi, y) in enumerate(state_space_y)
         if b.b[yi] > 0.0
+            isterminal(momdp, (x, y)) && continue
             # Likelihood of the observed visible transition: p(x′ | x, y, a)
             px = pdf(transition_x(momdp, (x, y), a), xp)
             px > 0.0 || continue

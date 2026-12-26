@@ -8,6 +8,8 @@ The [`MOMDPs.MOMDPDiscreteUpdater`](@ref) is a discrete belief updater for MOMDP
 
 The observed visible transition can itself provide information about the hidden state, so the update includes the likelihood of the transition from `x` to `xp`. An error is thrown if the transition or the observation is impossible given the current belief and action.
 
+Both the default policy updater and `MOMDPDiscreteUpdater` exclude terminal predecessor states when processing a transition. A transition can still end in a terminal state. If the observation leaves termination uncertain, the resulting belief retains that probability until another step is taken.
+
 ### Example Usage
 ```julia
 momdp = YourMOMDPProblem()

@@ -35,5 +35,16 @@ end
 
 function POMDPTools.BeliefUpdaters.update(up::JointUpdater, b::DiscreteBelief, a, o)
     o isa obstype(up.pomdp) || missing_visible_state_error(obstype(up.pomdp), o)
+    # Taking another step rules out terminal predecessors. The upstream filter
+    # normalizes the posterior, so we can zero their mass without rescaling.
+    weights = b.b
+    for (i, s) in enumerate(b.state_list)
+        weights[i] > 0 && isterminal(up.pomdp, s) || continue
+        weights === b.b && (weights = copy(b.b))
+        weights[i] = 0.0
+    end
+    if weights !== b.b
+        b = DiscreteBelief(b.pomdp, b.state_list, weights)
+    end
     return invoke(update, Tuple{DiscreteUpdater,DiscreteBelief,Any,Any}, up, b, a, o)
 end

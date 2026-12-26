@@ -45,7 +45,9 @@
         # y is certain after one step
         b = update(up, initialize_belief(up, SparseCat([1, 2], [0.6, 0.4]), 1), 1, (2, 1))
         @test b.x == 2 && b.b.b == [0.0, 1.0]
-        @test simulate(DisplaySimulator(display=TextDisplay(devnull), max_steps=2), m, pol, up) !== missing
+        # With y = 2 the first guess is wrong and the second is correct.
+        display_sim = DisplaySimulator(display=TextDisplay(devnull), max_steps=2)
+        @test simulate(display_sim, m, pol, up, b0, (1, 2)) ≈ 0.9
     end
 
     @testset "average return matches the exact expected return" begin
@@ -55,6 +57,22 @@
         exact = sum(0.5 * exact_return(m, P, alphas, acts, joint_belief(m, P, x, y0_probs(m, x)).b, 5) for x in 1:2)
         r = [simulate(RolloutSimulator(rng=MersenneTwister(i), max_steps=5), m, pol, MOMDPDiscreteUpdater(m)) for i in 1:4000]
         @test abs(sum(r) / 4000 - exact) < 5 * sqrt(sum(abs2, r .- sum(r) / 4000) / 4000^2)
+    end
+
+    @testset "Only nonterminal states can produce another step" begin
+        # x moves to 2 and stays there. Only (2, 1) is terminal.
+        base = visible_moves(reshape([2, 2], 2, 1), 2)
+        m = OutcomeMOMDP{:sa}(base, [false false; true false], ones(2, 2, 1, 2, 2, 1))
+        pol = MOMDPAlphaVectorPolicy(m, [[1.0, 1.0], [0.0, 1.0]], [1, 1], [1, 2])
+        for up in (MOMDPDiscreteUpdater(m), updater(pol))
+            hist = simulate(HistoryRecorder(max_steps=2), m, pol, up, initialstate(m), (1, 2))
+            @test discounted_reward(hist) ≈ 1.9
+            # The first transition can end in either state. Only the second
+            # transition rules out y = 1. Earlier beliefs must remain intact.
+            _, b1, b2 = belief_hist(hist)
+            @test pdf(b1, (2, 1)) == pdf(b1, (2, 2)) == 0.5
+            @test pdf(b2, (2, 2)) == 1.0
+        end
     end
 
     @testset "other policies" begin
@@ -92,6 +110,7 @@ end
     end
 
     # Mistakes are reported
+    @test_throws ArgumentError initialize_belief(up, b, 2)
     @test_throws ArgumentError update(up, b, 1, 1)                         # observation without x′
     @test_throws ArgumentError update(up, b, 1, 1, 2, 2)                   # x given twice
     @test_throws ArgumentError initialize_belief(up, initialstate(m), 1)   # joint belief

@@ -35,6 +35,8 @@ over the hidden states, e.g. `initialize_belief(bu, initialstate_y(momdp, x), x)
 """
 POMDPTools.BeliefUpdaters.initialize_belief(bu::MOMDPDiscreteUpdater, dist, x) = MOMDPDiscreteBelief(x, initialize_belief(bu, dist))
 POMDPTools.BeliefUpdaters.initialize_belief(::MOMDPDiscreteUpdater, b::MOMDPDiscreteBelief) = b
+POMDPTools.BeliefUpdaters.initialize_belief(::MOMDPDiscreteUpdater, ::MOMDPDiscreteBelief, x) =
+    throw(ArgumentError("a MOMDPDiscreteBelief already includes the visible state x: call `initialize_belief(up, b)`."))
 
 """
     update(bu::MOMDPDiscreteUpdater, b::MOMDPDiscreteBelief, a, o)
