@@ -58,6 +58,15 @@ end
         end
     end
 
+    @testset "by hand: initial belief is wrong about x" begin
+        # Same coin flip problem, but the belief says x = 1 while x is really 2. The first action is
+        # wrong, then x′ is observed and the rest are right.
+        R = [Float64(a == x) for x in 1:2, y in 1:1, a in 1:2]
+        m = TableMOMDP(fill(0.5, 2, 2, 1, 2), ones(1, 2, 2, 1, 2), ones(1, 2, 1, 2, 2, 1), R, [1, 2], [1, 2], [1], [1, 2])
+        pol = MOMDPAlphaVectorPolicy(m, [ones(1), ones(1)], [1, 2], [1, 2])
+        @test all(isapprox.(returns(m, pol, 1, 10, updater(pol), Deterministic((1, 1)), (2, 1)), all_ones - 1))
+    end
+
     @testset "beliefs and actions match the equivalent POMDP: $name" for (name, kw) in EQUIV_CASES
         rng = MersenneTwister(4); beliefs_ok = actions_ok = true
         for _ in 1:4
@@ -112,6 +121,25 @@ function interface_value(p, w, h)
     return dot(w, alpha(w, h))
 end
 
+# x moves right by one each step and x = 3 is terminal. The reward for a step is the new x.
+struct CorridorMOMDP <: MOMDP{Int,Int,Int,Int} end
+MOMDPs.states_x(::CorridorMOMDP) = 1:3
+MOMDPs.states_y(::CorridorMOMDP) = 1:1
+MOMDPs.stateindex_x(::CorridorMOMDP, s) = first(s)
+MOMDPs.stateindex_y(::CorridorMOMDP, s) = last(s)
+MOMDPs.initialstate_x(::CorridorMOMDP) = Deterministic(1)
+MOMDPs.initialstate_y(::CorridorMOMDP, x) = Deterministic(1)
+MOMDPs.transition_x(::CorridorMOMDP, s, a) = Deterministic(s[1] + 1)
+MOMDPs.transition_y(::CorridorMOMDP, s, a, xp) = Deterministic(1)
+POMDPs.observation(::CorridorMOMDP, a::Int, sp::Tuple{Int,Int}) = Deterministic(1)
+POMDPs.reward(::CorridorMOMDP, s::Tuple{Int,Int}, a::Int, sp::Tuple{Int,Int}) = Float64(sp[1])
+POMDPs.isterminal(::CorridorMOMDP, s::Tuple{Int,Int}) = s[1] == 3
+POMDPs.discount(::CorridorMOMDP) = 0.9
+
+struct RepeatedMOMDP <: MOMDP{Int,Int,Int,Int} end
+MOMDPs.transition_x(::RepeatedMOMDP, s, a) = Deterministic(1)
+MOMDPs.transition_y(::RepeatedMOMDP, s, a, xp) = SparseCat([2, 1, 2], [0.2, 0.5, 0.3])
+
 struct FullRewardMOMDP <: MOMDP{Int,Int,Int,Int} end
 MOMDPs.transition_x(::FullRewardMOMDP, s, a) = Deterministic(1)
 POMDPs.observation(::FullRewardMOMDP, s::Tuple{Int,Int}, a::Int, sp::Tuple{Int,Int}) = Deterministic(s[2])
@@ -121,6 +149,10 @@ POMDPs.reward(::FullRewardMOMDP, s::Tuple{Int,Int}, a::Int, sp::Tuple{Int,Int}, 
     @testset "observation interface: $name" for (name, kw) in EQUIV_CASES
         m = random_momdp(MersenneTwister(2); kw...); p = POMDP_of_Discrete_MOMDP(m)
         @test obstype(p) == Tuple{Int,Int}
+        if !get(kw, :shuffled, false)   # spaces are listed in index order, with x varying fastest
+            @test [obsindex(p, o) for o in observations(p)] == 1:length(observations(p))
+            @test [stateindex(p, s) for s in states(p)] == 1:length(states(p))
+        end
         @test [obsindex(p, o) for o in ordered_observations(p)] == 1:length(observations(p))
         @test sort(vec(observations(p))) == vec([(x, o) for o in 1:size(m.O, 1), x in 1:size(m.R, 1)])
     end
@@ -134,10 +166,25 @@ POMDPs.reward(::FullRewardMOMDP, s::Tuple{Int,Int}, a::Int, sp::Tuple{Int,Int}, 
         end
     end
 
+    @testset "simulation stops at terminal states and uses reward(s, a, sp)" begin
+        m = CorridorMOMDP()
+        pol = MOMDPAlphaVectorPolicy(m, [zeros(1) for _ in 1:3], [1, 1, 1], 1:3)
+        @test simulate(RolloutSimulator(max_steps=10), m, pol) ≈ 2 + 0.9 * 3
+        hist = simulate(HistoryRecorder(max_steps=10), m, pol)
+        @test collect(state_hist(hist)) == [(1, 1), (2, 1), (3, 1)]
+        @test collect(observation_hist(hist)) == [(2, 1), (3, 1)]   # (x′, o)
+    end
+
     @testset "problems defined only by observation(s, a, sp) and reward(s, a, sp, o)" begin
         p = POMDP_of_Discrete_MOMDP(FullRewardMOMDP())
         @test pdf(observation(p, (1, 2), 1, (3, 4)), (3, 2)) == 1.0
         @test reward(p, (1, 2), 1, (3, 4), (3, 7)) == 407.0
+        @test reward(POMDP_of_Discrete_MOMDP(CorridorMOMDP()), (1, 1), 1, (2, 1)) == 2.0
+    end
+
+    @testset "repeated outcomes in transition_y add up" begin
+        @test pdf(transition(RepeatedMOMDP(), (1, 1), 1), (1, 2)) ≈ 0.5
+        @test pdf(transition(RepeatedMOMDP(), (1, 1), 1), (1, 1)) ≈ 0.5
     end
 end
 
@@ -153,8 +200,23 @@ end
         @testset "$name" for (name, b) in beliefs
             @test [value(pol, b, x) for x in 1:3] ≈ [10, 20, 30]
             @test [action(pol, b, x) for x in 1:3] == [1, 2, 1]
-            @test actionvalues(pol, b, 1) isa Vector{Float64}
+            # every x′ and o is worth 10x′ regardless of the belief
+            by = MOMDPs.beliefvec_y(m, 4, b)
+            q = [sum(by[y] * (m.R[1, y, a] + 0.9 * sum(10xp * m.Tx[xp, 1, y, a] for xp in 1:3)) for y in 1:4) for a in 1:2]
+            @test actionvalues(pol, b, 1) ≈ q
         end
+        # repeated states in a distribution add up
+        @test MOMDPs.beliefvec_y(m, 4, SparseCat([2, 2, 4], [0.2, 0.3, 0.5])) ≈ [0, 0.5, 0, 0.5]
+        @test value(pol, SparseCat([(1, 2), (1, 2), (3, 4)], [0.2, 0.3, 0.5])) ≈ 0.5 * 10 + 0.5 * 30
+        @test_throws ArgumentError value(pol, initialize_belief(updater(pol), initialstate(m)), 1)
+
+        # alpha vectors and actions are grouped by visible state, in the order given
+        pol = MOMDPAlphaVectorPolicy(m, [1.0 5 9; 2 6 10; 3 7 11; 4 8 12], [1, 2, 1], [2, 3, 2])
+        @test MOMDPs.alphavectors(pol, 1) == []
+        @test MOMDPs.alphavectors(pol, 2) == [[1, 2, 3, 4], [9, 10, 11, 12]]
+        @test MOMDPs.alphavectors(pol, 3) == [[5, 6, 7, 8]]
+        @test collect(MOMDPs.alphapairs(pol, 2)) == [[1, 2, 3, 4] => 1, [9, 10, 11, 12] => 1]
+        @test collect(MOMDPs.alphapairs(pol, 3)) == [[5, 6, 7, 8] => 2]
     end
 
     @testset "match the equivalent POMDP: $name" for (name, kw) in EQUIV_CASES
@@ -189,4 +251,15 @@ end
     entry(x, y) = match(Regex("<Instance>s$(x-1) s$(y-1)</Instance>\\s*<ProbTable>(.*?)</ProbTable>"), table)
     # what SARSOP reads for p(y₀ | x₀) must be the problem's own distribution
     @test all(entry(x, y) !== nothing && parse(Float64, entry(x, y)[1]) ≈ y0_probs(m, x)[y] for x in 1:3, y in 1:4)
+end
+
+struct BadIndexMOMDP <: MOMDP{Int,Int,Int,Int} end
+MOMDPs.states_x(::BadIndexMOMDP) = 1:2
+MOMDPs.states_y(::BadIndexMOMDP) = 1:2
+MOMDPs.stateindex_x(::BadIndexMOMDP, x::Int) = x + 1   # out of bounds for x = 2
+MOMDPs.stateindex_y(::BadIndexMOMDP, y::Int) = 1       # no state has index 2
+
+@testset "Mistakes in stateindex_x and stateindex_y are reported" begin
+    @test_throws "out of bounds" ordered_states_x(BadIndexMOMDP())
+    @test_logs (:warn, r"missing from state_y.*\[2\]") ordered_states_y(BadIndexMOMDP())
 end

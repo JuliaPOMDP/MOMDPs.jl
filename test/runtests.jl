@@ -108,11 +108,11 @@ end
         
         # Test transition functions
         s = (SVector{2,Int}((1, 1)), SVector{3,Bool}([true, true, true]))
-        a = 2 # Move east
+        a = 3 # Move east
         next_x = SVector{2,Int}((2, 1))
         
-        @test isa(transition_x(momdp, s, a), Deterministic)
-        @test isa(transition_y(momdp, s, a, next_x), Deterministic)
+        @test transition_x(momdp, s, a) == Deterministic(next_x)
+        @test transition_y(momdp, s, a, next_x) == Deterministic(s[2])
         
         # Test POMDPs.jl interface
         @test isa(actions(momdp), AbstractVector)
@@ -175,6 +175,28 @@ end
         # Sample at non-rock position
         r_sample_none = reward(momdp, s, a_sample)
         @test r_sample_none == 0  # Just step penalty, no sampling effect
+    end
+
+    @testset "Matches RockSample.jl for every state and action" begin
+        # RockSample.jl is an independent implementation of the same problem as an ordinary POMDP
+        pomdp, momdp, converted = create_test_rocksample()
+        to_pomdp(s) = s[1] == momdp.terminal_state ? pomdp.terminal_state : RockSample.RSState{3}(s[1], s[2])
+        same_dist(d, ref) = all(isapprox(sum(pdf(d, s) for s in support(d) if to_pomdp(s) == r; init=0.0), pdf(ref, r)) for r in support(ref))
+        @test Set(to_pomdp.(states(converted))) == Set(states(pomdp))
+        @test same_dist(initialstate(converted), initialstate(pomdp))
+        ok = Dict(k => true for k in (:transition, :observation, :reward, :terminal))
+        for s in states(converted)
+            ok[:terminal] &= isterminal(converted, s) == isterminal(pomdp, to_pomdp(s))
+            isterminal(converted, s) && continue
+            for a in actions(pomdp)
+                ok[:transition] &= same_dist(transition(converted, s, a), transition(pomdp, to_pomdp(s), a))
+                ok[:reward] &= reward(converted, s, a) == reward(pomdp, to_pomdp(s), a)
+                ok[:observation] &= all(pdf(observation(converted, a, s), (s[1], o)) ≈ pdf(observation(pomdp, a, to_pomdp(s)), o) for o in 1:3)
+            end
+        end
+        @testset "$k" for (k, v) in ok
+            @test v
+        end
     end
 
     @testset "MOMDP to POMDP Conversion" begin
@@ -366,8 +388,8 @@ end
                     sp_momdp = rand(rng_pomdp, transition(rocksample_momdp, s_momdp, a_momdp))
                     
                     # Observations
-                    o_pomdp = rand(rng_pomdp, observation(rocksample_pomdp, a_pomdp, s_pomdp))
-                    o_momdp = rand(rng_pomdp, observation(rocksample_momdp, a_momdp, s_momdp))
+                    o_pomdp = rand(rng_pomdp, observation(rocksample_pomdp, a_pomdp, sp_pomdp))
+                    o_momdp = rand(rng_pomdp, observation(rocksample_momdp, a_momdp, sp_momdp))
                     
                     if POMDPs.isterminal(rocksample_pomdp, s_pomdp)
                         break
@@ -403,56 +425,24 @@ end
 
     @testset "Alpha Vector Policy Tests" begin
         _, momdp, _ = create_test_rocksample()
-        
-        # Create a simple alpha vector policy manually for testing
         n_x = length(states_x(momdp))
-        n_y = length(states_y(momdp))
-        n_actions = length(actions(momdp))
-        
-        # Create simple alphas - one alpha vector per visible state
-        alphas = Vector{Vector{Vector{Float64}}}(undef, n_x)
-        action_map = Vector{Vector{Int}}(undef, n_x)
-        
-        for x_idx in 1:n_x
-            # For simplicity, create 1 alpha vector per visible state
-            alphas[x_idx] = [zeros(n_y)]
-            action_map[x_idx] = [1]  # Always choose action 1
-            
-            # Simple values - prefer first action, values decrease for later hidden states
-            for y_idx in 1:n_y
-                alphas[x_idx][1][y_idx] = n_y - y_idx + 1
-            end
+        ys = ordered_states_y(momdp)
+        n_y = length(ys)
+        x = SVector{2,Int}((2, 1))  # index 2
+
+        # α₁ = [8, 7, …, 1] with action 1 and α₂ = [1, 2, …, 8] with action 2 for each x,
+        # both scaled by the index of x
+        up_y, down_y = collect(1.0:n_y), collect(n_y:-1.0:1)
+        policy = MOMDPAlphaVectorPolicy(momdp, n_x, n_y, [[i * down_y, i * up_y] for i in 1:n_x], [[1, 2] for _ in 1:n_x])
+
+        for (y_idx, best_action, best_value) in ((1, 1, 16.0), (3, 1, 12.0), (6, 2, 12.0), (8, 2, 16.0))
+            b_y = SparseCat([ys[y_idx]], [1.0])
+            b_joint = SparseCat([(x, y) for y in ys], [Float64(i == y_idx) for i in 1:n_y])
+            @test action(policy, b_y, x) == action(policy, b_joint) == best_action
+            @test value(policy, b_y, x) == value(policy, b_joint) == best_value
         end
-        
-        # Create policy
-        policy = MOMDPAlphaVectorPolicy(momdp, n_x, n_y, alphas, action_map)
-        
-        # Test action selection on the policy
-        s_x = first(states_x(momdp))
-        
-        # Create belief with perfect knowledge of hidden state
-        b_y = zeros(n_y)
-        b_y[1] = 1.0  # Certainty about first hidden state
-        
-        # Create mixed-observable belief
-        beliefs = Dict{Tuple{typeof(s_x), SVector{3,Bool}}, Float64}()
-        for (y_idx, y) in enumerate(ordered_states_y(momdp))
-            beliefs[(s_x, y)] = b_y[y_idx]
-        end
-        b = SparseCat(collect(keys(beliefs)), collect(values(beliefs)))
-        
-        # Test action selection
-        a = action(policy, b)
-        @test a == 1
-        
-        # Test value function
-        v = value(policy, b)
-        @test v > 0
-        
-        # Test action selection based on known visible state
-        b = SparseCat([first(states_y(momdp))], [1.0])
-        a = action(policy, b, s_x)
-        @test a == 1
+        # 0.9 on y₁ and 0.1 on y₈: α₁ gives 2(0.9⋅8 + 0.1⋅1) = 14.6
+        @test value(policy, SparseCat([ys[1], ys[8]], [0.9, 0.1]), x) ≈ 14.6
     end
 
     @testset "MOMDPDiscreteUpdater Tests" begin
@@ -542,7 +532,9 @@ end
             
             @test isa(b_after_sample, DiscreteBelief)
             @test sum(b_after_sample.b) ≈ 1.0
-            # After sampling at rock 2, the belief should reflect that rock 2 is now bad
+            # Hidden states 1:4 are (T,T,T), (F,T,T), (T,F,T), (F,F,T). Sampling makes rock 2 bad, so
+            # the mass on state 1 moves to state 3, state 2 moves to state 4, and state 3 stays
+            @test b_after_sample.b ≈ [0.0, 0.0, 0.1 + 0.3, 0.6, 0.0, 0.0, 0.0, 0.0]
         end
         
         # Test update with observation
@@ -568,8 +560,11 @@ end
             @test isa(b_bad, DiscreteBelief)
             @test sum(b_bad.b) ≈ 1.0
             
-            # The beliefs should be different
-            @test !(b_good.b ≈ b_bad.b)
+            # Rock 1 is at (2, 2), a distance of √2 away, so the sensor is correct with probability
+            # p = (1 + 2^(-√2))/2. Rock 1 is good in the odd-numbered hidden states.
+            p = (1 + 2^(-sqrt(2))) / 2
+            @test b_good.b ≈ [isodd(i) ? p / 4 : (1 - p) / 4 for i in 1:8]
+            @test b_bad.b ≈ [isodd(i) ? (1 - p) / 4 : p / 4 for i in 1:8]
         end
         
         # Test convenience update method
@@ -600,25 +595,17 @@ end
         @testset "Error Conditions" begin
             updater = MOMDPDiscreteUpdater(momdp)
             
-            # Create a belief that will lead to impossible observation
-            states_y_list = collect(states_y(momdp))
-            # Create a deterministic belief about hidden state
-            impossible_belief = DiscreteBelief(momdp, states_y_list, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-            
+            # Rock states are known: all good
+            b = DiscreteBelief(momdp, ordered_states_y(momdp), [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
             x = SVector{2,Int}((1, 1))
-            a = 6  # Sense first rock
-            o_impossible = 1  # This might be impossible given certain rock configurations
+            east = SVector{2,Int}((2, 1))
             
-            # Note: This test might pass if the observation is actually possible
-            # The exact test depends on the specific MOMDP dynamics
-            # We'll test that the function doesn't crash rather than testing specific error
-            try
-                result = update(updater, impossible_belief, a, o_impossible, x, x)
-                @test isa(result, DiscreteBelief)
-            catch e
-                # If it throws an error, it should be the specific error we expect
-                @test occursin("Failed discrete belief update", string(e))
-            end
+            # A noisy sensor reading is possible, and cannot change a certain belief
+            @test update(updater, b, 6, 2, x, x).b == b.b
+            # Moving always gives observation 3
+            @test_throws "Failed discrete belief update" update(updater, b, 3, 1, x, east)
+            # Moving east never leaves the robot in place
+            @test_throws "Failed discrete belief update" update(updater, b, 3, 3, x, x)
         end
         
         # Test belief consistency properties
@@ -639,7 +626,7 @@ end
                 
                 @test isa(b_current, DiscreteBelief)
                 @test sum(b_current.b) ≈ 1.0
-                @test all(b_current.b .≥ 0.0)  # All probabilities non-negative
+                @test b_current.b ≈ b_initial.b  # Moving reveals nothing about the rocks
                 
                 x = xp  # Update for next iteration
             end
@@ -728,87 +715,32 @@ end
     
     @testset "actionvalues Tests" begin
         _, momdp, _ = create_test_rocksample()
-        
-        # Create a simple alpha vector policy for testing
         n_x = length(states_x(momdp))
         n_y = length(states_y(momdp))
-        n_actions = length(actions(momdp))
-        
-        # Create simple alphas with different values for different actions
-        alphas = Vector{Vector{Vector{Float64}}}(undef, n_x)
-        action_map = Vector{Vector{Int}}(undef, n_x)
-        
-        for x_idx in 1:n_x
-            # Create multiple alpha vectors for different actions
-            n_alphas = min(3, n_actions)  # Limit for testing
-            alphas[x_idx] = Vector{Vector{Float64}}(undef, n_alphas)
-            action_map[x_idx] = Vector{Int}(undef, n_alphas)
-            
-            for alpha_idx in 1:n_alphas
-                alphas[x_idx][alpha_idx] = zeros(n_y)
-                action_map[x_idx][alpha_idx] = alpha_idx
-                
-                # Create different value patterns for different actions
-                for y_idx in 1:n_y
-                    alphas[x_idx][alpha_idx][y_idx] = alpha_idx * (n_y - y_idx + 1)
-                end
-            end
+        ys = ordered_states_y(momdp)
+        γ = discount(momdp)
+
+        # αₖ(y) = k (9 - index of y) for every x. α₃ is always the largest, so the value of a
+        # belief is 3 E[9 - index of y], and observations have no value.
+        alphas = [[k * collect(8.0:-1:1) for k in 1:3] for _ in 1:n_x]
+        policy = MOMDPAlphaVectorPolicy(momdp, n_x, n_y, alphas, [[1, 2, 3] for _ in 1:n_x])
+        step_reward(a) = momdp.step_penalty + (a > 5 ? momdp.sensor_use_penalty : 0.0)
+
+        # At (1, 1) there is no rock and no exit, so no action changes the rocks
+        corner = SVector{2,Int}((1, 1))
+        for (b, expected_value) in (
+            (uniform_belief_y(momdp), 3 * 4.5),
+            (SparseCat([ys[1]], [1.0]), 3 * 8.0),
+            (DiscreteBelief(momdp, ys, [0.5, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]), 3 * (0.5 * 8 + 0.3 * 7 + 0.2 * 6)),
+        )
+            @test actionvalues(policy, b, corner) ≈ [step_reward(a) + γ * expected_value for a in actions(momdp)]
         end
-        
-        policy = MOMDPAlphaVectorPolicy(momdp, n_x, n_y, alphas, action_map)
-        
-        @testset "Basic actionvalues Computation" begin
-            # Test with uniform belief over hidden states
-            b_uniform = uniform_belief_y(momdp)
-            x = first(states_x(momdp))
-            
-            qa = MOMDPs.actionvalues(policy, b_uniform, x)
-            
-            @test isa(qa, Vector{Float64})
-            @test length(qa) == n_actions
-            @test all(isfinite.(qa))  # All values should be finite
-            
-            # Action values should be real numbers (can be negative due to step penalties)
-            @test all(isa(q, Real) for q in qa)
-        end
-        
-        @testset "Different Beliefs" begin
-            x = first(states_x(momdp))
-            
-            # Test with deterministic belief
-            det_state = first(ordered_states_y(momdp))
-            b_det = SparseCat([det_state], [1.0])
-            qa_det = MOMDPs.actionvalues(policy, b_det, x)
-            
-            @test length(qa_det) == n_actions
-            @test all(isfinite.(qa_det))
-            
-            # Test with structured belief
-            states_y_list = ordered_states_y(momdp)
-            structured_probs = [0.5, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]
-            b_structured = DiscreteBelief(momdp, states_y_list, structured_probs)
-            qa_structured = MOMDPs.actionvalues(policy, b_structured, x)
-            
-            @test length(qa_structured) == n_actions
-            @test all(isfinite.(qa_structured))
-        end
-        
-        @testset "Different Visible States" begin
-            b = uniform_belief_y(momdp)
-            states_x_list = collect(states_x(momdp))
-            
-            # Test with different visible states
-            x1 = states_x_list[1]
-            x2 = states_x_list[min(2, length(states_x_list))]
-            
-            qa1 = MOMDPs.actionvalues(policy, b, x1)
-            qa2 = MOMDPs.actionvalues(policy, b, x2)
-            
-            @test length(qa1) == n_actions
-            @test length(qa2) == n_actions
-            @test all(isfinite.(qa1))
-            @test all(isfinite.(qa2))
-        end
+
+        # At rock 1, sampling is good or bad with equal probability and leaves rock 1 bad. Then only
+        # the even-numbered hidden states are possible, and E[9 - index] = (7 + 5 + 3 + 1)/4 = 4.
+        q = actionvalues(policy, uniform_belief_y(momdp), SVector{2,Int}((2, 2)))
+        @test q[1] ≈ step_reward(1) + (momdp.good_rock_reward + momdp.bad_rock_penalty) / 2 + γ * 3 * 4
+        @test q[2:end] ≈ [step_reward(a) + γ * 3 * 4.5 for a in 2:8]
     end
     
     include("pomdp_equivalence.jl")
