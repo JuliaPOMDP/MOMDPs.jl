@@ -13,6 +13,7 @@ end
 POMDPs.states(p::POMDP_of_Discrete_MOMDP) = states(p.momdp)
 POMDPs.stateindex(p::POMDP_of_Discrete_MOMDP{X,Y,A,O}, s::Tuple{X,Y}) where {X,Y,A,O} = stateindex(p.momdp, s)
 POMDPs.actions(p::POMDP_of_Discrete_MOMDP) = actions(p.momdp)
+POMDPs.actions(p::POMDP_of_Discrete_MOMDP{X,Y,A,O}, s::Tuple{X,Y}) where {X,Y,A,O} = actions(p.momdp, s)
 POMDPs.actionindex(p::POMDP_of_Discrete_MOMDP{X,Y,A,O}, a::A) where {X,Y,A,O} = actionindex(p.momdp, a)
 POMDPs.transition(p::POMDP_of_Discrete_MOMDP{X,Y,A,O}, s::Tuple{X,Y}, a::A) where {X,Y,A,O} = transition(p.momdp, s, a)
 POMDPs.reward(p::POMDP_of_Discrete_MOMDP{X,Y,A,O}, s::Tuple{X,Y}, a::A) where {X,Y,A,O} = expected_reward(p.momdp, s, a)

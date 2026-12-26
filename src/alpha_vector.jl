@@ -9,6 +9,9 @@ Construct a policy from alpha vectors for a Mixed Observability Markov Decision 
 - `action_map`: A vector of actions corresponding to each alpha vector. Each action is associated with the alpha vector that prescribes it.
 - `vis_state_map`: A vector mapping visible states to their corresponding alpha vectors, used to determine which alpha vector applies to a given state.
 
+The `i`th alpha vector, action, and visible state belong together. An `ArgumentError` is thrown if their numbers differ,
+if an alpha vector does not have one element per hidden state, or if `vis_state_map` contains something that is not a visible state.
+
 # Fields
 - `momdp::MOMDP`: The MOMDP problem instance, necessary for mapping states to locations in the alpha vectors.
 - `n_states_x::Int`: The number of visible states in the MOMDP.
@@ -29,10 +32,12 @@ end
 function MOMDPAlphaVectorPolicy(m::MOMDP{X,Y,A,O}, alpha_vecs::AbstractVector, a_map, x_map) where {X,Y,A,O}
     n_states_x = length(states_x(m))
     n_states_y = length(states_y(m))
+    xs = ordered_states_x(m)
+    check_policy_inputs(alpha_vecs, a_map, x_map, xs, n_states_y)
 
     alphas = Vector{Vector{Vector{Float64}}}(undef, n_states_x)
     action_map = Vector{Vector{A}}(undef, n_states_x)
-    for (i, xi) in enumerate(ordered_states_x(m))
+    for (i, xi) in enumerate(xs)
         n_x_alphas = count(x -> x == xi, x_map)
         n_x_idxs = findall(x -> x == xi, x_map)
         
@@ -44,6 +49,19 @@ function MOMDPAlphaVectorPolicy(m::MOMDP{X,Y,A,O}, alpha_vecs::AbstractVector, a
         end
     end
     MOMDPAlphaVectorPolicy(m, n_states_x, n_states_y, alphas, action_map)
+end
+
+# Without these checks, alpha vectors could be dropped without notice
+function check_policy_inputs(alpha_vecs, a_map, x_map, xs, n_states_y)
+    if !(length(alpha_vecs) == length(a_map) == length(x_map))
+        throw(ArgumentError("each alpha vector needs one action and one visible state, but got $(length(alpha_vecs)) alpha vectors, $(length(a_map)) actions, and $(length(x_map)) visible states."))
+    end
+    for (i, α) in enumerate(alpha_vecs)
+        length(α) == n_states_y || throw(ArgumentError("alpha vector $i has length $(length(α)), but there are $n_states_y hidden states."))
+    end
+    for x in unique(x_map)
+        any(==(x), xs) || throw(ArgumentError("$x is not a visible state of the problem, so its alpha vectors cannot be used."))
+    end
 end
 
 # Assumes alpha vectors of size |Y| x (number of alpha vecs)
@@ -356,10 +374,10 @@ into the vector format required for computing dot products with alpha vectors.
 """
 function beliefvec_y end
 
-function beliefvec_y(m::MOMDP{X,Y}, n_states_y, b) where {X,Y}
+function beliefvec_y(m::MOMDP, n_states_y, b)
     b′ = zeros(n_states_y)
     for (y, prob) in weighted_iterator(b)
-        y isa Tuple{X,Y} && !(y isa Y) && joint_belief_error()
+        is_joint_state(m, y) && joint_belief_error()
         b′[stateindex_y(m, y)] += prob
     end
     return b′
@@ -373,4 +391,7 @@ function beliefvec_y(m::MOMDP, n_states_y, b::DiscreteBelief)
     return b.b
 end
 
-joint_belief_error() = throw(ArgumentError("expected a belief over the hidden states y, but got one over a different space, such as the joint state (x, y). For a joint belief, call the method without `x`, e.g. `value(p, b)`."))
+# Whether `s` is a joint state (x, y) rather than a hidden state y
+is_joint_state(::MOMDP{X,Y}, s) where {X,Y} = s isa Tuple{X,Y} && !(s isa Y)
+
+joint_belief_error() = throw(ArgumentError("expected a belief over the hidden states y, but got one over a different space, such as the joint state (x, y). To evaluate a policy at a joint belief, call the method without `x`, e.g. `value(p, b)`."))
