@@ -172,6 +172,6 @@ const EQUIV_CASES = (
     @testset "policy with states_x out of index order" begin
         m = random_momdp(MersenneTwister(3); shuffled=true)
         pol = MOMDPAlphaVectorPolicy(m, [fill(10.0 * x, 4) for x in 1:3], [m.acts[1] for _ in 1:3], [1, 2, 3])
-        @test [value(pol, SparseCat([(x, 1)], [1.0]), x) for x in 1:3] == [10.0, 20.0, 30.0]
+        @test [value(pol, SparseCat([1], [1.0]), x) for x in 1:3] == [10.0, 20.0, 30.0]
     end
 end

@@ -55,7 +55,15 @@ function MOMDPAlphaVectorPolicy(m::MOMDP, alpha_matrix::Matrix{Float64}, a_map, 
     return MOMDPAlphaVectorPolicy(m, alpha_vecs, a_map, x_map)
 end
 
-POMDPTools.Policies.updater(p::MOMDPAlphaVectorPolicy) = DiscreteUpdater(p.momdp)
+"""
+    updater(p::MOMDPAlphaVectorPolicy)
+
+Return a `DiscreteUpdater` over the joint state `(x, y)` that observes `(x′, o)`, i.e. an updater
+for `POMDP_of_Discrete_MOMDP(p.momdp)`. Call it as `update(up, b, a, (xp, o))`.
+
+If `x` is tracked separately, `MOMDPDiscreteUpdater` is cheaper: it keeps a belief over `y` only.
+"""
+POMDPTools.Policies.updater(p::MOMDPAlphaVectorPolicy) = DiscreteUpdater(POMDP_of_Discrete_MOMDP(p.momdp))
 
 """
 Return an iterator of alpha vector-action pairs in the policy, given a visible state.
@@ -97,59 +105,47 @@ This function computes the value by:
 This is not the most efficient way to get a value if we are operating in a true MOMDP framework. However, this keeps the structure of the code similar to the POMDPs.jl framework.
 """
 function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b)
-    sup = support(b)
-    bx = zeros(p.n_states_x)
-    for s in sup
-        bx[stateindex_x(p.momdp, s)] += pdf(b, s)
-    end
-
+    # V(x, b_{y|x}) = 1/b_{x}(x) * max α ⋅ b(x, ⋅), so b_{x}(x) cancels in ∑ b_{x}(x) V(x, b_{y|x})
+    # and the unnormalized columns can be used directly.
+    bxy = beliefmat(p, b)
     V = 0.0
-    for (x, bxi) in zip(ordered_states_x(p.momdp), bx)
-        if bxi == 0
-            continue
-        end
-        # We don't calculate b_{y|x} here because 
-        # V(x, b_{y|x}) = 1/b_{x}(x) * max α ⋅ b(x, y)
-        #   and 
-        # V′(b) = ∑ b_{x}(x) * V(x, b_{y|x})
-        Vyx = POMDPTools.Policies.value(p, b, x)
-        V += Vyx
+    for (col, alphas) in zip(eachcol(bxy), p.alphas)
+        any(>(0.0), col) || continue
+        V += maximum(dot(col, α) for α in alphas)
     end
     return V
 end
 
+# |Y| × |X| matrix of joint belief probabilities
+function beliefmat(p::MOMDPAlphaVectorPolicy, b)
+    bxy = zeros(p.n_states_y, p.n_states_x)
+    for (s, prob) in joint_weights(b)
+        prob > 0.0 || continue
+        bxy[stateindex_y(p.momdp, s), stateindex_x(p.momdp, s)] += prob
+    end
+    return bxy
+end
+joint_weights(b) = weighted_iterator(b)
+joint_weights(b::DiscreteBelief) = zip(b.state_list, b.b) # avoids a stateindex call per state
+
 """
     value(p::MOMDPAlphaVectorPolicy, b, x)
 
-Calculate the value for a specific visible state `x` given a belief `b` over the joint state space.
+Calculate the value of the belief `b` over the hidden states, given the known visible state `x`.
 
 # Arguments
 - `p::MOMDPAlphaVectorPolicy`: The alpha vector policy
-- `b`: The belief distribution over the joint state space (x,y)
-- `x`: The specific visible state to evaluate
+- `b`: The belief distribution over hidden states `y`
+- `x`: The known visible state
 
 # Returns
-- The value for the given visible state and belief
+- The value ``\\max_{α ∈ Γ(x)} α ⋅ b``
 
-# Description
-This function computes the value by:
-1. Extracting the marginal belief over hidden states `y` for the given visible state `x`
-   by evaluating `pdf(b, (x,y))` for all `y`
-2. Finding the maximum dot product between this marginal belief and all alpha vectors
-   associated with visible state `x`
-
-This is more efficient than the general `value(p, b)` function when the visible state
-is known, as it only needs to consider alpha vectors for the specific `x` rather than
-marginalizing over all visible states.
+Use `value(p, b)` for a belief over the joint state `(x, y)`.
 """
 function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b, x)
-    byx = zeros(p.n_states_y)
-    for (j, y) in enumerate(ordered_states_y(p.momdp))
-        byx[j] = pdf(b, (x, y))
-    end
-    
-    Vyx = maximum(dot(byx, alpha) for alpha in alphavectors(p, x))
-    return Vyx
+    by = beliefvec_y(p.momdp, p.n_states_y, b)
+    return maximum(dot(by, α) for α in p.alphas[stateindex_x(p.momdp, x)])
 end
 
 """
@@ -195,24 +191,12 @@ over the joint state space (x, y).
 """
 function POMDPTools.Policies.action(p::MOMDPAlphaVectorPolicy, b)
     # 1) Identify which x has the maximum mass in b
-    sup_b = support(b)
-    bx = zeros(p.n_states_x)
-    for s in sup_b
-        bx[stateindex_x(p.momdp, s)] += pdf(b, s)
-    end
-    
-    best_x_idx = argmax(bx)
-    best_x = ordered_states_x(p.momdp)[best_x_idx]
-    
-    # 2) Build the conditional distribution over y for that best_x
-    # by[x_idx] = distribution over hidden states, given best_x
-    by_vec = zeros(p.n_states_y)
-    for s in sup_b
-        if s[1] == best_x
-            y_idx = stateindex_y(p.momdp, s)
-            by_vec[y_idx] = pdf(b, s) / (bx[best_x_idx] + eps())
-        end
-    end
+    bxy = beliefmat(p, b)
+    best_x_idx = argmax(vec(sum(bxy, dims=1)))
+
+    # 2) Unnormalized conditional distribution over y for that x. Scaling does not change which
+    # alpha vector is best.
+    by_vec = view(bxy, :, best_x_idx)
 
     # 3) Among alpha-vectors for best_x_idx, pick the one with max dot product with by_vec
     best_dot = -Inf
@@ -299,11 +283,13 @@ function POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
     acts = ordered_actions(m)
     no = length(observations(m))
     qa = zeros(length(acts))
+    b_y = beliefvec_y(m, p.n_states_y, b)
+    ys = ordered_states_y(m)
     for (ai, a) in enumerate(acts)
         # joint[x′][y′, o] = p(x′, y′, o | x, b, a). V is positively homogeneous, so the
         # unnormalized columns can be used directly: p(x′,o) V(x′, b′) = max_α α ⋅ joint[x′][:, o]
         joint = Dict{Int,Matrix{Float64}}()
-        for (y, by) in weighted_iterator_y(b)
+        for (y, by) in zip(ys, b_y)
             by == 0.0 && continue
             s = (x, y)
             qa[ai] += by * reward(m, s, a)
@@ -344,21 +330,23 @@ for dot product operations with alpha vectors in a MOMDP.
 - A vector of length `n_states_y` where element `i` represents the probability of hidden state `i`
 
 # Supported Belief Types
-- `SparseCat`: Converts sparse categorical distribution to dense vector
 - `AbstractVector`: Returns the vector directly (with length assertion)
-- `DiscreteBelief`: Extracts the underlying probability vector
-- `Deterministic`: Creates a one-hot vector for the deterministic state
+- `DiscreteBelief`: Returns the underlying probability vector
+- Any other distribution over hidden states that supports `support` and `pdf`, e.g. `SparseCat`,
+  `Deterministic`, or `Uniform`
+
+A belief over the joint state `(x, y)` is rejected with an `ArgumentError`.
 
 This function is used internally by alpha vector policies to convert belief distributions
 into the vector format required for computing dot products with alpha vectors.
 """
 function beliefvec_y end
 
-function beliefvec_y(m::MOMDP, n_states_y, b::SparseCat)
+function beliefvec_y(m::MOMDP{X,Y}, n_states_y, b) where {X,Y}
     b′ = zeros(n_states_y)
-    for (yi, byi) in zip(b.vals, b.probs)
-        y_idx = stateindex_y(m, yi)
-        b′[y_idx] = byi
+    for (y, prob) in weighted_iterator(b)
+        y isa Tuple{X,Y} && !(y isa Y) && joint_belief_error()
+        b′[stateindex_y(m, y)] += prob
     end
     return b′
 end
@@ -367,14 +355,8 @@ function beliefvec_y(m::MOMDP, n_states_y, b::AbstractVector)
     return b
 end
 function beliefvec_y(m::MOMDP, n_states_y, b::DiscreteBelief)
-    @assert length(b) == length(b.b)
+    length(b) == n_states_y || joint_belief_error()
     return b.b
 end
-function beliefvec_y(m::MOMDP, n_states_y, b::Deterministic)
-    y_idx = stateindex_y(m, b.val)
-    b′ = zeros(n_states_y)
-    b′[y_idx] = 1.0
-    return b′
-end
 
-weighted_iterator_y(d) = (x=>pdf_y(d, x) for x in support(d))
+joint_belief_error() = throw(ArgumentError("expected a belief over the hidden states y, but got one over a different space, such as the joint state (x, y). For a joint belief, call the method without `x`, e.g. `value(p, b)`."))

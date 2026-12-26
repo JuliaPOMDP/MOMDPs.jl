@@ -14,7 +14,7 @@ For the action map (`action_map`), we also have a vector of size $|\mathcal{X}|$
 
 With an alpha vector policy represented as `MOMDPAlphaVectorPolicy` (a collection of alpha vector sets), can use our visible state to determine the appropriate set and then find the maximum alpha vector in the set
 $$V(x, b_{\mathcal{Y}}) = \max_{\alpha \in \Gamma_{y(x)}} \{\alpha \cdot b_{\mathcal{Y}} \}$$
-[`value(p::MOMDPAlphaVectorPolicy, b, x)`](@ref) is provided to evaluate a `MOMDPAlphaVectorPolicy` with a known visible state `x`.
+[`value(p::MOMDPAlphaVectorPolicy, b, x)`](@ref) is provided to evaluate a `MOMDPAlphaVectorPolicy` with a known visible state `x`. Here `b` is a belief over the hidden states only.
 
 However, to maintain compatibility with simulation tools already existing within the POMDPs.jl ecosystem we also provide the ability to execute a computed MOMDP policy as an `MOMDPAlphaVectorPolicy` assuming a POMDP model (allowing for uncertainty over $\mathcal{X}$ as well). We first calculate $b_{\mathcal{X}}(x) = \sum_{y \in \mathcal{Y}} b(x,y)$ and then 
 $$V^\prime(b) = \sum_{x \in \mathcal{X}} b_{\mathcal{X}}(x) V(x, b_{\mathcal{Y} \mid x})$$
@@ -28,3 +28,13 @@ The action function [`action(p::MOMDPAlphaVectorPolicy, b)`](@ref) implements a 
 As implemented, `action` finds the state `x` with the largest probability mass in `b`, forms a conditional distribution over `y` given that `x`, finds the alpha vector within the subset associated with `x` that maximizes the value given the conditional distirbution, and returns the actions associated with that alpha vector.
 
 We also provide a function [`action(p::MOMDPAlphaVectorPolicy, b, x)`](@ref) that assumes the visible state `x` is known and avoides the need to infer `x` from the belief distribution.
+
+## Simulation
+
+A `MOMDPAlphaVectorPolicy` can be used directly with the POMDPTools simulators:
+```julia
+simulate(RolloutSimulator(max_steps=100), momdp, policy)
+```
+The agent in a MOMDP sees the next visible state `x′` as well as the observation `o`, so the simulation runs on the equivalent [`POMDP_of_Discrete_MOMDP`](@ref). The initial belief is conditioned on the initial visible state, and observations in the resulting history are tuples `(x′, o)`.
+
+`updater(policy)` returns the matching updater. To call it yourself, pass both parts of the observation: `update(up, b, a, (xp, o))`. If you track `x` separately, [`MOMDPs.MOMDPDiscreteUpdater`](@ref) only maintains a belief over the hidden states and is less expensive.

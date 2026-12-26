@@ -50,5 +50,6 @@ include("discrete_momdp_functions.jl")
 include("pomdp_of_momdp.jl")
 include("alpha_vector.jl")
 include("updater.jl")
+include("simulation.jl")
 
 end # module

@@ -11,15 +11,15 @@ To define the state space for a MOMDP, the following functions are required:
 - [`states_y(m::MOMDP)`](@ref): Returns the set of all partially observable states.
 
 To index these states separately, use:
-- [`stateindex_x(m::MOMDP, state)`](@ref): Returns the index of the visible state `x` where `state` is a tuple of the form `(x, y)`.
-- [`stateindex_y(m::MOMDP, state)`](@ref): Returns the index of the hidden state `y` where `state` is a tuple of the form `(x, y)`.
+- [`stateindex_x(m::MOMDP, state)`](@ref): Returns the index of the visible state `x` where `state` is a tuple of the form `(x, y)`. Also define the method that takes `x` alone.
+- [`stateindex_y(m::MOMDP, state)`](@ref): Returns the index of the hidden state `y` where `state` is a tuple of the form `(x, y)`. Also define the method that takes `y` alone.
 
 ## Initial State Distribution
 The initial state distribution describes the probabilities of beginning the MOMDP in particular states. Given the factorized nature of MOMDPs, these distributions can also be factorized into two components:
 - [`initialstate_x(m::MOMDP)`](@ref): Provides the probability distribution over the fully observable states at the initial timestep.
 - [`initialstate_y(m::MOMDP, x)`](@ref): Given a fully observable initial state `x`, this function returns the initial probability distribution over the partially observable states.
 
-Additionally, a helper function, [`is_initial_distribution_independent(::MOMDP)`](@ref), can be used to indicate if the initial partially observable state distribution is independent of the initial fully observable state. Returning true here signals that the partially observable state distribution is unaffected by the choice of initial observable state. This helps speed up some parts of solvers (e.g. writing the initial state distribution when constructing the pomdpx file for SARSOP).
+Additionally, a helper function, [`is_initial_distribution_independent(::MOMDP)`](@ref), can be used to indicate if the initial partially observable state distribution is independent of the initial fully observable state. Returning true here signals that the partially observable state distribution is unaffected by the choice of initial observable state. The default is `false`, which is always correct. Returning `true` when it applies helps speed up some parts of solvers (e.g. writing the initial state distribution when constructing the pomdpx file for SARSOP).
 
 
 ## Transition Functions

@@ -33,15 +33,17 @@ function transition_y end
 
 """
     stateindex_x(problem::MOMDP, s)
+    stateindex_x(problem::MOMDP, x)
 
-Return the integer index of the visible state `x` where `s` is a tuple of the form `(x,y)`. Used for discrete models only.
+Return the integer index of the visible state `x`. Both forms must be defined: one where `s` is a tuple of the form `(x,y)`, and one that takes `x` alone. Used for discrete models only.
 """
 function stateindex_x end
 
 """
     stateindex_y(problem::MOMDP, s)
+    stateindex_y(problem::MOMDP, y)
 
-Return the integer index of the hidden state `y` where `s` is a tuple of the form `(x,y)`. Used for discrete models only.
+Return the integer index of the hidden state `y`. Both forms must be defined: one where `s` is a tuple of the form `(x,y)`, and one that takes `y` alone. Used for discrete models only.
 """
 function stateindex_y end
 
@@ -191,5 +193,8 @@ Defines whether the initial distributions of the visible state `x` and hidden st
 
 Returns `true` if the joint probability distribution satisfies:
 `p(x, y) = p(x)p(y)`, meaning `x` and `y` are independent in the initial distribution.
+
+Defaults to `false`, which is always correct. Return `true` only if `initialstate_y(m, x)` is the
+same for every `x`; solvers may then evaluate it for a single `x`.
 """
-is_initial_distribution_independent(::MOMDP) = true
+is_initial_distribution_independent(::MOMDP) = false
