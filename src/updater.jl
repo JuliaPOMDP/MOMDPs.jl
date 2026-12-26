@@ -126,6 +126,8 @@ belief = initialize_belief(updater, sparse_dist)
 # Implementation Notes
 - Uses `stateindex_y` to map hidden states to belief vector indices
 - Assumes the distribution is over individual hidden states, not joint (x,y) states
+- Throws an `ArgumentError` for a distribution over the joint state `(x, y)`, such as `initialstate(momdp)`. Use
+  `initialstate_y(momdp, x)` for the initial belief given the visible state `x`
 - The resulting belief is properly normalized if the input distribution is normalized
 """
 function POMDPTools.BeliefUpdaters.initialize_belief(bu::MOMDPDiscreteUpdater, dist::Any)
@@ -135,6 +137,7 @@ function POMDPTools.BeliefUpdaters.initialize_belief(bu::MOMDPDiscreteUpdater, d
     belief = DiscreteBelief(bu.momdp, state_list, b)
     temp_x = first(states_x(bu.momdp))
     for y in support(dist)
+        is_joint_state(bu.momdp, y) && joint_belief_error()
         yidx = stateindex_y(bu.momdp, (temp_x, y))
         belief.b[yidx] = pdf_y(dist, y)
     end
@@ -148,6 +151,11 @@ function pdf_y(b::DiscreteBelief, y)
     return pdf_y(b, x_temp, y)
 end
 
+# The generic method uses `stateindex`, which is only defined for joint states (x, y)
+function POMDPs.pdf(b::DiscreteBelief{<:MOMDP{X,Y},Y}, y) where {X,Y}
+    is_joint_state(b.pomdp, y) && joint_belief_error()
+    return b.b[stateindex_y(b.pomdp, y)]
+end
 
 """
     update(bu::MOMDPDiscreteUpdater, b::DiscreteBelief, a, o, x, xp)
@@ -184,6 +192,7 @@ an impossible observation or visible transition given the current belief and act
 function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteBelief, a, o, x, xp)
     momdp = bu.momdp
     state_space_y = b.state_list
+    is_joint_state(momdp, first(state_space_y)) && joint_belief_error()
     bp = zeros(length(state_space_y))
 
     for (yi, y) in enumerate(state_space_y)

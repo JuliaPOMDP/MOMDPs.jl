@@ -746,6 +746,7 @@ end
     include("pomdp_equivalence.jl")
     include("policy_interface.jl")
     include("terminal_states_and_rewards.jl")
+    include("beliefs_and_input_checks.jl")
 
     Aqua.test_all(MOMDPs)
     
