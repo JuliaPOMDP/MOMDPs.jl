@@ -13,8 +13,8 @@ The observed visible transition can itself provide information about the hidden 
 momdp = YourMOMDPProblem()
 updater = MOMDPDiscreteUpdater(momdp)
 
-# Initialize belief over hidden states
-initial_dist = initialstate_y(momdp)
+# Initialize belief over hidden states, given the initial visible state x
+current_belief = initialize_belief(updater, initialstate_y(momdp, x))
 
 # Update belief after taking action and receiving observation
 new_belief = update(updater, current_belief, action_taken, observation_received, x, xp)

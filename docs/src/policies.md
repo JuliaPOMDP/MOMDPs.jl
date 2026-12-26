@@ -20,7 +20,7 @@ However, to maintain compatibility with simulation tools already existing within
 $$V^\prime(b) = \sum_{x \in \mathcal{X}} b_{\mathcal{X}}(x) V(x, b_{\mathcal{Y} \mid x})$$
 where $b_{\mathcal{Y} \mid x} = b(x,y) / b_{\mathcal{X}}(x)$. This value calcualtion is provided by [`value(p::MOMDPAlphaVectorPolicy, b)`](@ref).
 
-When the visible state is known, we also provide [`actionvalues(p::MOMDPAlphaVectorPolicy, b, x)`](@ref) to compute the action values (Q-values) for all actions given a belief `b` over hidden states and a known visible state `x`. This performes a one-step lookahead to compute action values.
+When the visible state is known, we also provide [`actionvalues(p::MOMDPAlphaVectorPolicy, b, x)`](@ref) to compute the action values (Q-values) for all actions given a belief `b` over hidden states and a known visible state `x`. This performs a one-step lookahead to compute action values. Terminal states have value 0, whatever the alpha vectors say.
 
 ## Action Function
 The action function [`action(p::MOMDPAlphaVectorPolicy, b)`](@ref) implements a heuristic instead of a true one step lookahead when there is uncertainty over $\mathcal{X}$. If executing the MOMDP policy as a POMDP and `x` is not known, then we recommend implementing a custom action function that performs a one-step lookahead using the `value` function. 

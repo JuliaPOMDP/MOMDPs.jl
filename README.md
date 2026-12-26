@@ -31,7 +31,7 @@ A MOMDP is specified by the tuple $(\mathcal{X}, \mathcal{Y}, \mathcal{A}, \math
 -  $\mathcal{O}$ is the set of observations
 -  $T_x(x, y, a, x^\prime) = p(x^\prime \mid x, y, a)$ is the probability of transitioning to state $x^\prime$ from the current state $(x, y)$ and performing action $a$.
 -  $T_y(x, y, a, x^\prime, y^\prime) = p(y^\prime \mid x, y, a, x^\prime)$ is the probability of transitioning to state $y^\prime$ after performing action $a$ in state $(x, y)$ and the fully observable state is $x^\prime$.
--  $O = p(o \mid x, y, a)$ is the probability of observing $o$ given the current state $(x, y)$ and action $a$.
+-  $O(x^\prime, y^\prime, a, o) = p(o \mid x^\prime, y^\prime, a)$ is the probability of observing $o$ after performing action $a$ and transitioning to state $(x^\prime, y^\prime)$.
 -  $R = r(x, y, a)$ is the reward for taking action $a$ in state $(x, y)$.
 -  $\gamma$ is the discount factor.
 
