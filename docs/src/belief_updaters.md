@@ -19,3 +19,12 @@ current_belief = initialize_belief(updater, initialstate_y(momdp, x))
 # Update belief after taking action and receiving observation
 new_belief = update(updater, current_belief, action_taken, observation_received, x, xp)
 ```
+
+### Keeping the visible state with the belief
+A [`MOMDPDiscreteBelief`](@ref) holds the visible state `x` together with the belief over the hidden states, so `x` does not have to be tracked separately:
+```julia
+belief = initialize_belief(updater, initialstate_y(momdp, x), x)
+a = action(policy, belief)
+belief = update(updater, belief, a, (xp, o))
+```
+The simulators use this type when they are given a `MOMDPDiscreteUpdater`, see [Simulation](@ref).
