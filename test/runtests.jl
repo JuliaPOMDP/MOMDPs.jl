@@ -630,8 +630,8 @@ end
             x = SVector{2,Int}((1, 1))
             b_current = b_initial
             
-            for step in 1:5
-                xp = SVector{2,Int}((min(step + 1, 5), 1))  # Move east but stay in bounds
+            for step in 1:4
+                xp = SVector{2,Int}((step + 1, 1))  # Move east (a fifth move would exit the map)
                 a = 3  # Move east
                 o = 3  # No observation
                 
@@ -811,6 +811,8 @@ end
         end
     end
     
+    include("pomdp_equivalence.jl")
+
     Aqua.test_all(MOMDPs)
     
 end
