@@ -747,6 +747,7 @@ end
     include("policy_interface.jl")
     include("terminal_states_and_rewards.jl")
     include("beliefs_and_input_checks.jl")
+    include("updater_simulation.jl")
 
     Aqua.test_all(MOMDPs)
     

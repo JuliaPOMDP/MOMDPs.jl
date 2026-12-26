@@ -7,6 +7,7 @@ MOMDPs.MOMDP
 MOMDPs.POMDP_of_Discrete_MOMDP
 MOMDPs.MOMDPAlphaVectorPolicy
 MOMDPs.MOMDPDiscreteUpdater
+MOMDPs.MOMDPDiscreteBelief
 ```
 
 ## Exported Functions
@@ -49,8 +50,10 @@ POMDPTools.Policies.action(p::MOMDPAlphaVectorPolicy, b, x)
 POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
 POMDPTools.Policies.updater(::MOMDPAlphaVectorPolicy)
 POMDPTools.BeliefUpdaters.initialize_belief(bu::MOMDPDiscreteUpdater, dist::Any)
+POMDPTools.BeliefUpdaters.initialize_belief(bu::MOMDPDiscreteUpdater, dist, x)
 POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteBelief, a, o, x, xp)
 POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::Any, a, o, x, xp)
+POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater{<:MOMDP{X,Y,A,O}}, b::MOMDPDiscreteBelief, a, o) where {X,Y,A,O}
 ```
 
 ## Internal Functions

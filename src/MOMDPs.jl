@@ -4,6 +4,7 @@ using POMDPs
 using POMDPTools
 using POMDPLinter
 import LinearAlgebra: dot
+import Random: AbstractRNG
 
 """
     Notation matching Ong, Sylvie CW, et al. "POMDPs for robotic tasks with mixed 
@@ -41,6 +42,7 @@ export
     MOMDPAlphaVectorPolicy,
     beliefvec_y,
     MOMDPDiscreteUpdater,
+    MOMDPDiscreteBelief,
     uniform_belief_y
     
     
@@ -50,6 +52,7 @@ include("discrete_momdp_functions.jl")
 include("pomdp_of_momdp.jl")
 include("alpha_vector.jl")
 include("updater.jl")
+include("visible_state_belief.jl")
 include("simulation.jl")
 
 end # module

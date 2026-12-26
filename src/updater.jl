@@ -182,12 +182,14 @@ The updated belief is
 ``b′(y′) ∝ ∑_y p(x′ ∣ x, y, a) p(y′ ∣ x, y, a, x′) p(o ∣ x, y, a, x′, y′) b(y)``
 
 The ``p(x′ ∣ x, y, a)`` term accounts for what the observed visible transition reveals about
-the hidden state. The result is the same as filtering an equivalent POMDP that observes
-``(x′, o)``.
+the hidden state. The sum covers only the hidden states `y` for which `(x, y)` is not terminal,
+because a step cannot be taken from a terminal state. The result is the same as filtering an
+equivalent POMDP that observes ``(x′, o)``, with terminal predecessors excluded in the same way.
 
 # Errors
 Throws an error if the updated belief probabilities sum to zero, which indicates
-an impossible observation or visible transition given the current belief and action.
+an impossible observation or visible transition given the current belief and action, or a
+belief with all of its probability on terminal states.
 """
 function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteBelief, a, o, x, xp)
     momdp = bu.momdp
@@ -197,6 +199,7 @@ function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteB
 
     for (yi, y) in enumerate(state_space_y)
         if b.b[yi] > 0.0
+            isterminal(momdp, (x, y)) && continue
             # Likelihood of the observed visible transition: p(x′ | x, y, a)
             px = pdf(transition_x(momdp, (x, y), a), xp)
             px > 0.0 || continue

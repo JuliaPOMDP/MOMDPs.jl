@@ -37,4 +37,10 @@ simulate(RolloutSimulator(max_steps=100), momdp, policy)
 ```
 The agent in a MOMDP sees the next visible state `x′` as well as the observation `o`, so the simulation runs on the equivalent [`POMDP_of_Discrete_MOMDP`](@ref). The initial belief is conditioned on the initial visible state, and observations in the resulting history are tuples `(x′, o)`.
 
-`updater(policy)` returns the matching updater. To call it yourself, pass both parts of the observation: `update(up, b, a, (xp, o))`. If you track `x` separately, [`MOMDPs.MOMDPDiscreteUpdater`](@ref) only maintains a belief over the hidden states and is less expensive.
+`updater(policy)` returns the matching updater. To call it yourself, pass both parts of the observation: `update(up, b, a, (xp, o))`.
+
+[`MOMDPs.MOMDPDiscreteUpdater`](@ref) only maintains a belief over the hidden states, which is less expensive. It can be passed to the simulators instead:
+```julia
+simulate(RolloutSimulator(max_steps=100), momdp, policy, MOMDPDiscreteUpdater(momdp))
+```
+The beliefs are equivalent to those of the default updater, but they appear in the history as [`MOMDPDiscreteBelief`](@ref).

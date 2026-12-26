@@ -8,6 +8,8 @@ The [`MOMDPs.MOMDPDiscreteUpdater`](@ref) is a discrete belief updater for MOMDP
 
 The observed visible transition can itself provide information about the hidden state, so the update includes the likelihood of the transition from `x` to `xp`. An error is thrown if the transition or the observation is impossible given the current belief and action.
 
+Both the default policy updater and `MOMDPDiscreteUpdater` exclude terminal predecessor states when processing a transition. A transition can still end in a terminal state. If the observation leaves termination uncertain, the resulting belief retains that probability until another step is taken.
+
 ### Example Usage
 ```julia
 momdp = YourMOMDPProblem()
@@ -19,3 +21,12 @@ current_belief = initialize_belief(updater, initialstate_y(momdp, x))
 # Update belief after taking action and receiving observation
 new_belief = update(updater, current_belief, action_taken, observation_received, x, xp)
 ```
+
+### Keeping the visible state with the belief
+A [`MOMDPDiscreteBelief`](@ref) holds the visible state `x` together with the belief over the hidden states, so `x` does not have to be tracked separately:
+```julia
+belief = initialize_belief(updater, initialstate_y(momdp, x), x)
+a = action(policy, belief)
+belief = update(updater, belief, a, (xp, o))
+```
+The simulators use this type when they are given a `MOMDPDiscreteUpdater`, see [Simulation](@ref).
