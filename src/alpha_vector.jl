@@ -83,6 +83,15 @@ function alphavectors(p::MOMDPAlphaVectorPolicy, x)
     return p.alphas[x_idx]
 end
 
+# Alpha vectors of the visible state with index `x_idx`, which must exist to evaluate the policy there
+function nonempty_alphas(p::MOMDPAlphaVectorPolicy, x_idx)
+    alphas = p.alphas[x_idx]
+    if isempty(alphas)
+        throw(ArgumentError("the policy has no alpha vectors for visible state $(ordered_states_x(p.momdp)[x_idx]), so it has no value or action there."))
+    end
+    return alphas
+end
+
 """
     value(p::MOMDPAlphaVectorPolicy, b)
 
@@ -109,9 +118,9 @@ function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b)
     # and the unnormalized columns can be used directly.
     bxy = beliefmat(p, b)
     V = 0.0
-    for (col, alphas) in zip(eachcol(bxy), p.alphas)
+    for (x_idx, col) in enumerate(eachcol(bxy))
         any(>(0.0), col) || continue
-        V += maximum(dot(col, α) for α in alphas)
+        V += maximum(dot(col, α) for α in nonempty_alphas(p, x_idx))
     end
     return V
 end
@@ -145,7 +154,7 @@ Use `value(p, b)` for a belief over the joint state `(x, y)`.
 """
 function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b, x)
     by = beliefvec_y(p.momdp, p.n_states_y, b)
-    return maximum(dot(by, α) for α in p.alphas[stateindex_x(p.momdp, x)])
+    return maximum(dot(by, α) for α in nonempty_alphas(p, stateindex_x(p.momdp, x)))
 end
 
 """
@@ -201,8 +210,8 @@ function POMDPTools.Policies.action(p::MOMDPAlphaVectorPolicy, b)
     # 3) Among alpha-vectors for best_x_idx, pick the one with max dot product with by_vec
     best_dot = -Inf
     best_dot_idx = 1
-    for i in 1:length(p.alphas[best_x_idx])
-        val = dot(p.alphas[best_x_idx][i], by_vec)
+    for (i, α) in enumerate(nonempty_alphas(p, best_x_idx))
+        val = dot(α, by_vec)
         if val > best_dot
             best_dot = val
             best_dot_idx = i
@@ -243,8 +252,8 @@ function POMDPTools.Policies.action(p::MOMDPAlphaVectorPolicy, b, x)
 
     best_dot = -Inf
     best_dot_idx = 1
-    for i in 1:length(p.alphas[x_idx])
-        val = dot(p.alphas[x_idx][i], by_vec)
+    for (i, α) in enumerate(nonempty_alphas(p, x_idx))
+        val = dot(α, by_vec)
         if val > best_dot
             best_dot = val
             best_dot_idx = i
@@ -275,6 +284,9 @@ possible next visible states `x′` and observations `o`:
 
 ``Q(x, b, a) = ∑_y b(y) R(x, y, a) + γ ∑_{x′, o} \\max_{α ∈ Γ(x′)} ∑_{y′} α(y′) p(x′, y′, o ∣ x, b, a)``
 
+Terminal states have value 0: they contribute no reward, and the alpha vectors are not used for
+them. If `reward(m, s, a)` is not defined, ``R`` is the expected value of `reward(m, s, a, sp, o)`.
+
 Requires `obsindex` to be defined for the problem.
 """
 function POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
@@ -292,13 +304,15 @@ function POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
         for (y, by) in zip(ys, b_y)
             by == 0.0 && continue
             s = (x, y)
-            qa[ai] += by * reward(m, s, a)
+            isterminal(m, s) && continue
+            qa[ai] += by * expected_reward(m, s, a)
             for (xp, px) in weighted_iterator(transition_x(m, s, a))
                 px == 0.0 && continue
                 J = get!(() -> zeros(p.n_states_y, no), joint, stateindex_x(m, xp))
                 for (yp, py) in weighted_iterator(transition_y(m, s, a, xp))
                     py == 0.0 && continue
                     sp = (xp, yp)
+                    isterminal(m, sp) && continue
                     ypi = stateindex_y(m, sp)
                     for (o, po) in weighted_iterator(observation(m, s, a, sp))
                         po == 0.0 && continue
@@ -309,7 +323,7 @@ function POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
         end
         for (xpi, J) in joint, col in eachcol(J)
             any(>(0.0), col) || continue
-            qa[ai] += γ * maximum(dot(col, α) for α in p.alphas[xpi])
+            qa[ai] += γ * maximum(dot(col, α) for α in nonempty_alphas(p, xpi))
         end
     end
     return qa

@@ -76,3 +76,24 @@ function POMDPs.initialstate(p::MOMDP{X,Y,A,O}) where {X,Y,A,O}
     end
     return SparseCat(poss_states, probs)
 end
+
+# `reward(m, s, a)` if the problem defines it. Otherwise the mean of `reward(m, s, a, sp, o)`, which
+# falls back to `reward(m, s, a, sp)`, with 0 for terminal states. This is the rule used by
+# `StateActionReward`, without needing a table over all states.
+function expected_reward(m::MOMDP, s, a)
+    hasmethod(reward, Tuple{typeof(m),typeof(s),typeof(a)}) && return reward(m, s, a)
+    isterminal(m, s) && return 0.0
+    r = 0.0
+    for (xp, px) in weighted_iterator(transition_x(m, s, a))
+        px == 0.0 && continue
+        for (yp, py) in weighted_iterator(transition_y(m, s, a, xp))
+            py == 0.0 && continue
+            sp = (xp, yp)
+            for (o, po) in weighted_iterator(observation(m, s, a, sp))
+                po == 0.0 && continue
+                r += px * py * po * reward(m, s, a, sp, o)
+            end
+        end
+    end
+    return r
+end
