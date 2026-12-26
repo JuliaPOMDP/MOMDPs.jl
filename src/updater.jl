@@ -18,7 +18,7 @@ hidden states, since the visible states are assumed to be directly observed.
 
 The updater implements the discrete Bayesian filter for belief updates, assuming:
 - Finite, discrete hidden state spaces
-- Known visible state transitions (x → x')
+- Observed visible state transitions (x → x'), whose likelihood may depend on the hidden state
 - Probabilistic hidden state transitions that may depend on visible states
 - Observations that depend on both visible and hidden states
 
@@ -169,13 +169,17 @@ Update a discrete belief over hidden states using the MOMDP belief update equati
 This function implements the discrete Bayesian filter for MOMDPs, which updates beliefs
 over hidden states given knowledge of visible state transitions.
 
-The function iterates through all current hidden states with non-zero probability,
-computes transition probabilities to next hidden states, weights by observation
-probabilities, and normalizes the result.
+The updated belief is
+
+``b′(y′) ∝ ∑_y p(x′ ∣ x, y, a) p(y′ ∣ x, y, a, x′) p(o ∣ x, y, a, x′, y′) b(y)``
+
+The ``p(x′ ∣ x, y, a)`` term accounts for what the observed visible transition reveals about
+the hidden state. The result is the same as filtering an equivalent POMDP that observes
+``(x′, o)``.
 
 # Errors
 Throws an error if the updated belief probabilities sum to zero, which indicates
-an impossible observation given the current belief and action.
+an impossible observation or visible transition given the current belief and action.
 """
 function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteBelief, a, o, x, xp)
     momdp = bu.momdp
@@ -184,13 +188,17 @@ function POMDPTools.BeliefUpdaters.update(bu::MOMDPDiscreteUpdater, b::DiscreteB
 
     for (yi, y) in enumerate(state_space_y)
         if b.b[yi] > 0.0
+            # Likelihood of the observed visible transition: p(x′ | x, y, a)
+            px = pdf(transition_x(momdp, (x, y), a), xp)
+            px > 0.0 || continue
+
             td = transition_y(momdp, (x, y), a, xp)
 
             for (yp, tp) in weighted_iterator(td)
                 ypi = stateindex_y(momdp, (xp, yp))
                 op = obs_weight(momdp, (x, y), a, (xp, yp), o) # shortcut for observation probability from POMDPModelTools
 
-                bp[ypi] += op * tp * b.b[yi]
+                bp[ypi] += op * tp * px * b.b[yi]
             end
         end
     end

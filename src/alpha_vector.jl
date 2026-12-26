@@ -32,7 +32,7 @@ function MOMDPAlphaVectorPolicy(m::MOMDP{X,Y,A,O}, alpha_vecs::AbstractVector, a
 
     alphas = Vector{Vector{Vector{Float64}}}(undef, n_states_x)
     action_map = Vector{Vector{A}}(undef, n_states_x)
-    for (i, xi) in enumerate(states_x(m))
+    for (i, xi) in enumerate(ordered_states_x(m))
         n_x_alphas = count(x -> x == xi, x_map)
         n_x_idxs = findall(x -> x == xi, x_map)
         
@@ -104,7 +104,7 @@ function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b)
     end
 
     V = 0.0
-    for (x, bxi) in zip(states_x(p.momdp), bx)
+    for (x, bxi) in zip(ordered_states_x(p.momdp), bx)
         if bxi == 0
             continue
         end
@@ -144,7 +144,7 @@ marginalizing over all visible states.
 """
 function POMDPTools.Policies.value(p::MOMDPAlphaVectorPolicy, b, x)
     byx = zeros(p.n_states_y)
-    for (j, y) in enumerate(states_y(p.momdp))
+    for (j, y) in enumerate(ordered_states_y(p.momdp))
         byx[j] = pdf(b, (x, y))
     end
     
@@ -202,7 +202,7 @@ function POMDPTools.Policies.action(p::MOMDPAlphaVectorPolicy, b)
     end
     
     best_x_idx = argmax(bx)
-    best_x = states_x(p.momdp)[best_x_idx]
+    best_x = ordered_states_x(p.momdp)[best_x_idx]
     
     # 2) Build the conditional distribution over y for that best_x
     # by[x_idx] = distribution over hidden states, given best_x
@@ -281,48 +281,53 @@ states and a known visible state `x`.
 - `x`: The known visible state
 
 # Returns
-- A vector of action values where the ith element is the Q-value for action `i`
+- A vector of action values where the ith element is the Q-value for the action with
+  `actionindex` `i`
 
 # Description
-This function performs a one-step lookahead to compute action values by:
-1. For each action `a` and each hidden state `y` in the belief support:
-   - Computing the immediate reward `R(x,y,a)`
-   - For each possible next visible state `x'` and hidden state `y'`:
-     - For each possible observation `o`:
-       - Updating the belief to get `b'`
-       - Computing the value using the alpha vectors for `x'`
-       - Accumulating the discounted expected future value
-2. Summing over all transitions weighted by their probabilities
+This function performs a one-step lookahead. For each action `a`, it adds the expected
+immediate reward to the discounted expected value of the updated belief, summed over the
+possible next visible states `x′` and observations `o`:
 
-The resulting Q-values can be used for action selection or policy evaluation when
-the visible state is known.
+``Q(x, b, a) = ∑_y b(y) R(x, y, a) + γ ∑_{x′, o} \\max_{α ∈ Γ(x′)} ∑_{y′} α(y′) p(x′, y′, o ∣ x, b, a)``
+
+Requires `obsindex` to be defined for the problem.
 """
 function POMDPTools.Policies.actionvalues(p::MOMDPAlphaVectorPolicy, b, x)
-    na = length(actions(p.momdp))
-    γ = discount(p.momdp)
-    qa = zeros(na)
-    up = MOMDPDiscreteUpdater(p.momdp)
-    for ai in 1:na
-        for (yi, yprob) in weighted_iterator_y(b)
-            yprob == 0.0 && continue
-            rew_sum = reward(p.momdp, (x, yi), ai)
-            for (xpi, xpprob) in weighted_iterator(transition_x(p.momdp, (x, yi), ai))
-                xpprob == 0.0 && continue
-                for (ypi, ypprob) in weighted_iterator_y(transition_y(p.momdp, (x, yi), ai, xpi))
-                    ypprob == 0.0 && continue
-                    for (oi, oprob) in weighted_iterator(observation(p.momdp, ai, (xpi, ypi)))
-                        oprob == 0.0 && continue
-                        bp = update(up, b, ai, oi, x, xpi)
-                        v = maximum(dot(bp.b, alpha) for alpha in MOMDPs.alphavectors(p, xpi))
-                        rew_sum += γ * xpprob * ypprob * oprob * v                        
+    m = p.momdp
+    γ = discount(m)
+    acts = ordered_actions(m)
+    no = length(observations(m))
+    qa = zeros(length(acts))
+    for (ai, a) in enumerate(acts)
+        # joint[x′][y′, o] = p(x′, y′, o | x, b, a). V is positively homogeneous, so the
+        # unnormalized columns can be used directly: p(x′,o) V(x′, b′) = max_α α ⋅ joint[x′][:, o]
+        joint = Dict{Int,Matrix{Float64}}()
+        for (y, by) in weighted_iterator_y(b)
+            by == 0.0 && continue
+            s = (x, y)
+            qa[ai] += by * reward(m, s, a)
+            for (xp, px) in weighted_iterator(transition_x(m, s, a))
+                px == 0.0 && continue
+                J = get!(() -> zeros(p.n_states_y, no), joint, stateindex_x(m, xp))
+                for (yp, py) in weighted_iterator(transition_y(m, s, a, xp))
+                    py == 0.0 && continue
+                    sp = (xp, yp)
+                    ypi = stateindex_y(m, sp)
+                    for (o, po) in weighted_iterator(observation(m, s, a, sp))
+                        po == 0.0 && continue
+                        J[ypi, obsindex(m, o)] += by * px * py * po
                     end
                 end
             end
-            qa[ai] += rew_sum * yprob
+        end
+        for (xpi, J) in joint, col in eachcol(J)
+            any(>(0.0), col) || continue
+            qa[ai] += γ * maximum(dot(col, α) for α in p.alphas[xpi])
         end
     end
     return qa
-end 
+end
 
 """
     beliefvec_y(m::MOMDP, n_states::Int, b)

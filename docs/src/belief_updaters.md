@@ -6,6 +6,8 @@ The only updater currently implemented is the [`MOMDPs.MOMDPDiscreteUpdater`](@r
 
 The [`MOMDPs.MOMDPDiscreteUpdater`](@ref) is a discrete belief updater for MOMDPs. The [`update`](@ref) function implements the discrete Bayesian filter for MOMDPs, which updates beliefs over hidden states given knowledge of visible state transitions. The `update` function requires the current belief `b`, the action taken `a`, the observation received `o`, the visible state from which the action was taken `x`, and the visible state that we transitioned to `xp`.
 
+The observed visible transition can itself provide information about the hidden state, so the update includes the likelihood of the transition from `x` to `xp`. An error is thrown if the transition or the observation is impossible given the current belief and action.
+
 ### Example Usage
 ```julia
 momdp = YourMOMDPProblem()
